@@ -57,4 +57,33 @@ describe('documentsApi', () => {
       new ApiError(403, 'Viewers cannot rename documents'),
     )
   })
+
+  it('sends FormData without overriding Content-Type when uploading a file', async () => {
+    vi.spyOn(supabaseLib, 'getAccessToken').mockResolvedValue('jwt-token-123')
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 'doc-up',
+          owner_id: 'user-1',
+          title: 'notes',
+          content_preview: 'Imported text',
+          role: 'owner',
+          created_at: '2026-12-03T10:00:00Z',
+          updated_at: '2026-12-03T10:00:00Z',
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    const file = new File(['# Hello'], 'notes.md', { type: 'text/markdown' })
+    const uploaded = await documentsApi.upload(file)
+    expect(uploaded.id).toBe('doc-up')
+
+    const [url, init] = fetchSpy.mock.calls[0]
+    expect(String(url)).toMatch(/\/api\/documents\/upload$/)
+    expect(init?.body).toBeInstanceOf(FormData)
+    const headers = init?.headers as Headers
+    expect(headers.get('Authorization')).toBe('Bearer jwt-token-123')
+    expect(headers.has('Content-Type')).toBe(false)
+  })
 })

@@ -106,11 +106,21 @@ class DocumentRepository:
         return summaries
 
     async def create_document(
-        self, user: AuthenticatedUser, title: str
+        self,
+        user: AuthenticatedUser,
+        title: str,
+        *,
+        ydoc_state: bytes | None = None,
+        content_preview: str = "",
     ) -> DocumentSummary:
         """Create a new document owned by the authenticated user."""
         await self.ensure_profile(user)
-        doc = Document(owner_id=user.id, title=title)
+        doc = Document(
+            owner_id=user.id,
+            title=title,
+            ydoc_state=ydoc_state,
+            content_preview=content_preview[:500],
+        )
         self.session.add(doc)
         await self.session.commit()
         await self.session.refresh(doc)

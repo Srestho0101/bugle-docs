@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   FileText,
@@ -8,10 +8,14 @@ import {
   Plus,
   Search,
   Trash2,
+  Upload,
   Users,
 } from 'lucide-react'
 import { useAuth } from '../contexts/useAuth'
 import { documentsApi, type DocumentSummary, type EffectiveRole } from '../lib/api'
+
+const SUPPORTED_UPLOAD_EXTENSIONS = ['.txt', '.md', '.docx'] as const
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 function formatUpdatedAt(isoString: string): string {
   const date = new Date(isoString)
@@ -46,6 +50,8 @@ export function DashboardPage() {
   const [documents, setDocuments] = useState<DocumentSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [dragActive, setDragActive] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
 
@@ -54,6 +60,7 @@ export function DashboardPage() {
   const [pendingDelete, setPendingDelete] = useState<DocumentSummary | null>(null)
   const [deleting, setDeleting] = useState(false)
   const deleteDialogRef = useRef<HTMLDialogElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   const loadDocuments = useCallback(async () => {
     setLoading(true)
@@ -108,6 +115,51 @@ export function DashboardPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create document')
       setCreating(false)
+    }
+  }
+
+  async function processUploadFile(file: File) {
+    const lowerName = file.name.toLowerCase()
+    const hasSupportedExt = SUPPORTED_UPLOAD_EXTENSIONS.some((ext) => lowerName.endsWith(ext))
+    if (!hasSupportedExt) {
+      setError('Unsupported file type. Please upload a .txt, .md, or .docx file.')
+      return
+    }
+    if (file.size === 0) {
+      setError('Selected file is empty.')
+      return
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError('File exceeds the 5 MB upload limit.')
+      return
+    }
+
+    setUploading(true)
+    setError(null)
+    try {
+      const created = await documentsApi.upload(file)
+      navigate(`/docs/${created.id}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not upload file')
+      setUploading(false)
+    }
+  }
+
+  function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (file) {
+      void processUploadFile(file)
+    }
+  }
+
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault()
+    setDragActive(false)
+    if (uploading || creating) return
+    const file = event.dataTransfer.files?.[0]
+    if (file) {
+      void processUploadFile(file)
     }
   }
 
@@ -202,26 +254,65 @@ export function DashboardPage() {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <section
+          onDragOver={(e) => {
+            e.preventDefault()
+            if (!dragActive) setDragActive(true)
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={handleDrop}
+          className={`mb-8 rounded-2xl border bg-white p-6 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 transition ${
+            dragActive ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/30' : 'border-slate-200'
+          }`}
+        >
           <div>
             <h1 className="text-xl font-semibold text-slate-900">Start a new document</h1>
             <p className="mt-1 text-sm text-slate-600">
-              Create a document, format rich text, and collaborate live with teammates.
+              Create a blank document or upload an existing file to edit and collaborate live.
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Supported upload formats: <span className="font-medium text-slate-700">.txt</span>,{' '}
+              <span className="font-medium text-slate-700">.md</span>, and{' '}
+              <span className="font-medium text-slate-700">.docx</span> (max 5 MB). Drag and drop
+              here or click Upload File.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={creating}
-            onClick={() => void handleCreateDocument()}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60"
-          >
-            {creating ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Plus className="h-4 w-4" aria-hidden="true" />
-            )}
-            New Document
-          </button>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,.md,.docx,text/plain,text/markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              aria-label="Upload file"
+              onChange={handleFileInputChange}
+              className="sr-only"
+            />
+            <button
+              type="button"
+              disabled={uploading || creating}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-60"
+            >
+              {uploading ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Upload className="h-4 w-4" aria-hidden="true" />
+              )}
+              {uploading ? 'Uploading...' : 'Upload File'}
+            </button>
+            <button
+              type="button"
+              disabled={creating || uploading}
+              onClick={() => void handleCreateDocument()}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60"
+            >
+              {creating ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="h-4 w-4" aria-hidden="true" />
+              )}
+              New Document
+            </button>
+          </div>
         </section>
 
         {error && (

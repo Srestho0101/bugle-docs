@@ -62,7 +62,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   const headers = new Headers(init.headers)
   headers.set('Authorization', `Bearer ${token}`)
-  if (init.body && !headers.has('Content-Type')) {
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
@@ -100,6 +100,18 @@ export const documentsApi = {
     return request<DocumentSummary>('/api/documents', {
       method: 'POST',
       body: JSON.stringify({ title }),
+    })
+  },
+
+  upload(file: File, title?: string): Promise<DocumentSummary> {
+    const formData = new FormData()
+    formData.append('file', file)
+    if (title && title.trim()) {
+      formData.append('title', title.trim())
+    }
+    return request<DocumentSummary>('/api/documents/upload', {
+      method: 'POST',
+      body: formData,
     })
   },
 

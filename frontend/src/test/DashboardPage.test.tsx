@@ -125,4 +125,43 @@ describe('DashboardPage', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/docs/doc-new')
     })
   })
+
+  it('validates uploaded file extensions and uploads valid files to a new document', async () => {
+    vi.spyOn(documentsApi, 'list').mockResolvedValue(sampleDocs)
+    const uploadSpy = vi.spyOn(documentsApi, 'upload').mockResolvedValue({
+      ...sampleDocs[0],
+      id: 'doc-uploaded',
+      title: 'imported-notes',
+      content_preview: 'Imported markdown content',
+    })
+
+    render(
+      <MemoryRouter>
+        <AuthContext.Provider value={makeAuthValue()}>
+          <DashboardPage />
+        </AuthContext.Provider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('Product Roadmap')).toBeInTheDocument()
+    const fileInput = screen.getByLabelText('Upload file') as HTMLInputElement
+
+    // Reject unsupported extension before hitting API.
+    const badFile = new File(['binary'], 'archive.zip', { type: 'application/zip' })
+    fireEvent.change(fileInput, { target: { files: [badFile] } })
+    expect(
+      await screen.findByText('Unsupported file type. Please upload a .txt, .md, or .docx file.'),
+    ).toBeInTheDocument()
+    expect(uploadSpy).not.toHaveBeenCalled()
+
+    // Upload valid Markdown file and navigate to imported document.
+    const mdFile = new File(['# Notes\n\nHello team'], 'imported-notes.md', {
+      type: 'text/markdown',
+    })
+    fireEvent.change(fileInput, { target: { files: [mdFile] } })
+    await waitFor(() => {
+      expect(uploadSpy).toHaveBeenCalledWith(mdFile)
+      expect(mockNavigate).toHaveBeenCalledWith('/docs/doc-uploaded')
+    })
+  })
 })
