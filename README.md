@@ -8,6 +8,14 @@ Multi-user collaborative rich-text document platform (Google Docs clone) built w
 - **Backend (`backend/`)**: FastAPI REST API (`/api/documents`) and WebSocket sync engine (`/ws/docs/{doc_id}`) powered by `pycrdt.websocket.YRoom`, verifying Supabase Auth JWTs and persisting canonical CRDT state (`ydoc_state`) to Postgres via async SQLAlchemy 2.0 (`asyncpg`).
 - **Database (`backend/alembic/` & `supabase/`)**: `profiles`, `documents`, and `document_collaborators` managed via Alembic migrations, with optional Supabase SQL trigger & RLS policies in `supabase/optional_rls_and_trigger.sql`.
 
+## File Upload & Import
+
+From the dashboard, users can upload a file (via the **Upload File** button or drag-and-drop) to convert it directly into a new editable collaborative document (`POST /api/documents/upload`):
+
+- **Supported file types**: `.txt` (UTF-8 plain text), `.md` (CommonMark + strikethrough Markdown), and `.docx` (Microsoft Word).
+- **Size limit**: Up to **5 MB** per upload.
+- **Preserved formatting**: Headings (H1–H3), paragraphs, bold, italic, underline (`.docx`), strikethrough, inline/fenced code, links (`http://`/`https://`/`mailto:`), blockquotes, and bulleted/numbered lists are converted on the backend into TipTap-compatible `pycrdt` CRDT state and persisted to PostgreSQL immediately.
+
 ## Prerequisites
 
 - Python 3.11+ (tested on 3.14)

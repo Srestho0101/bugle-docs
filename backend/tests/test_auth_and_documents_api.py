@@ -1,21 +1,25 @@
 """Tests for Supabase JWT verification and /api/documents REST endpoints."""
 
 from datetime import datetime, timedelta, timezone
+import io
 from pathlib import Path
 from types import SimpleNamespace
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric import rsa
+import docx
 import httpx
 import jwt
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core import auth as auth_module
 from app.core.config import Settings
-from app.db.models import Base
+from app.db.models import Base, Document
 from app.db.session import create_engine_from_url, get_db
 from app.main import create_app
+from app.services.file_importer import MAX_UPLOAD_BYTES
 
 _TEST_JWT_SECRET = "test-super-secret-supabase-jwt-key-32bytes"
 
@@ -65,6 +69,7 @@ async def api_client(tmp_path: Path):
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        client._session_maker = session_maker  # type: ignore[attr-defined]
         yield client
 
     await engine.dispose()
@@ -265,3 +270,109 @@ async def test_document_crud_sharing_and_role_permissions(
     assert (
         await api_client.get(f"/api/documents/{doc_id}", headers=owner_headers)
     ).status_code == 404
+
+
+async def test_upload_document_txt_md_docx_and_validation(
+    api_client: httpx.AsyncClient,
+) -> None:
+    user_id = uuid.uuid4()
+    headers = {
+        "Authorization": f"Bearer {_make_token(user_id, 'uploader@example.com', 'Uploader')}"
+    }
+
+    # 1. Plain text upload
+    txt_res = await api_client.post(
+        "/api/documents/upload",
+        files={"file": ("meeting-notes.txt", b"Line one\nLine two", "text/plain")},
+        headers=headers,
+    )
+    assert txt_res.status_code == 201
+    txt_doc = txt_res.json()
+    assert txt_doc["title"] == "meeting-notes"
+    assert "Line one" in txt_doc["content_preview"]
+    assert "Line two" in txt_doc["content_preview"]
+
+    # 2. Markdown upload preserves heading, bold, and list structure in pycrdt XML
+    md_res = await api_client.post(
+        "/api/documents/upload",
+        files={
+            "file": (
+                "design-spec.md",
+                b"# Architecture\n\nUses **CRDT** sync.\n\n- FastAPI\n- TipTap\n",
+                "text/markdown",
+            )
+        },
+        headers=headers,
+    )
+    assert md_res.status_code == 201
+    md_doc = md_res.json()
+    assert md_doc["title"] == "design-spec"
+    assert "Architecture Uses CRDT sync." in md_doc["content_preview"]
+
+    session_maker = api_client._session_maker  # type: ignore[attr-defined]
+    async with session_maker() as session:
+        stored_state = (
+            await session.execute(
+                select(Document.ydoc_state).where(Document.id == uuid.UUID(md_doc["id"]))
+            )
+        ).scalar_one()
+    assert stored_state is not None
+    assert len(stored_state) > 0
+
+    # 3. .docx upload with custom title override
+    word_doc = docx.Document()
+    word_doc.add_heading("Quarterly Review", level=1)
+    para = word_doc.add_paragraph("Status: ")
+    run = para.add_run("On Track")
+    run.bold = True
+    run.underline = True
+    word_doc.add_paragraph("Shipped file upload", style="List Bullet")
+    buf = io.BytesIO()
+    word_doc.save(buf)
+
+    docx_res = await api_client.post(
+        "/api/documents/upload",
+        files={
+            "file": (
+                "q4.docx",
+                buf.getvalue(),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"title": "Q4 Summary"},
+        headers=headers,
+    )
+    assert docx_res.status_code == 201
+    docx_payload = docx_res.json()
+    assert docx_payload["title"] == "Q4 Summary"
+    assert "Quarterly Review Status: On Track Shipped file upload" in docx_payload["content_preview"]
+
+    # 4. Reject unsupported extensions, empty files, corrupt .docx, and oversized files
+    bad_ext = await api_client.post(
+        "/api/documents/upload",
+        files={"file": ("malware.exe", b"MZ", "application/octet-stream")},
+        headers=headers,
+    )
+    assert bad_ext.status_code == 400
+    assert ".txt, .md, .docx" in bad_ext.json()["detail"]
+
+    empty_file = await api_client.post(
+        "/api/documents/upload",
+        files={"file": ("empty.txt", b"", "text/plain")},
+        headers=headers,
+    )
+    assert empty_file.status_code == 400
+
+    corrupt_docx = await api_client.post(
+        "/api/documents/upload",
+        files={"file": ("broken.docx", b"not-a-zip", "application/octet-stream")},
+        headers=headers,
+    )
+    assert corrupt_docx.status_code == 400
+
+    oversized = await api_client.post(
+        "/api/documents/upload",
+        files={"file": ("huge.txt", b"a" * (MAX_UPLOAD_BYTES + 1), "text/plain")},
+        headers=headers,
+    )
+    assert oversized.status_code == 413

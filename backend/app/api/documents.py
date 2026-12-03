@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import AuthenticatedUser, get_current_user
@@ -17,6 +17,7 @@ from app.schemas.documents import (
     SaveResponse,
 )
 from app.services.document_repo import DocumentRepository
+from app.services.file_importer import MAX_UPLOAD_BYTES, import_uploaded_file
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
@@ -45,6 +46,32 @@ async def create_document(
 ) -> DocumentSummary:
     """Create a new collaborative document."""
     return await repo.create_document(user, payload.title)
+
+
+@router.post(
+    "/upload",
+    response_model=DocumentSummary,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_document(
+    file: UploadFile = File(...),
+    title: str | None = Form(default=None),
+    user: AuthenticatedUser = Depends(get_current_user),
+    repo: DocumentRepository = Depends(get_document_repo),
+) -> DocumentSummary:
+    """Upload a .txt, .md, or .docx file and convert it into a new editable document."""
+    raw_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
+    imported = import_uploaded_file(
+        file.filename,
+        raw_bytes,
+        title_override=title,
+    )
+    return await repo.create_document(
+        user,
+        imported.title,
+        ydoc_state=imported.ydoc_state,
+        content_preview=imported.content_preview,
+    )
 
 
 @router.get("/{doc_id}", response_model=DocumentDetail)
