@@ -1,13 +1,49 @@
-function App() {
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { Loader2 } from 'lucide-react'
+import { AuthProvider } from './contexts/AuthContext'
+import { useAuth } from './contexts/useAuth'
+import { AuthPage } from './pages/AuthPage'
+import { DashboardPage } from './pages/DashboardPage'
+import { DocumentEditorPage } from './pages/DocumentEditorPage'
+
+function AppRoutes() {
+  const { user, loading } = useAuth()
+
+  if (loading) {
+    return (
+      <main className="min-h-screen bg-slate-50 flex items-center justify-center text-slate-600">
+        <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden="true" />
+        Loading session...
+      </main>
+    )
+  }
+
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center p-6">
-      <div className="max-w-md w-full rounded-xl border border-slate-200 bg-white p-6 shadow-sm text-center">
-        <h1 className="text-2xl font-semibold tracking-tight">Bugle-Docs</h1>
-        <p className="mt-2 text-sm text-slate-600">
-          Frontend workspace initialized with React, TypeScript, Tailwind CSS, TipTap, and Yjs.
-        </p>
-      </div>
-    </main>
+    <Routes>
+      <Route
+        path="/login"
+        element={user ? <Navigate to="/" replace /> : <AuthPage />}
+      />
+      <Route
+        path="/"
+        element={user ? <DashboardPage /> : <Navigate to="/login" replace />}
+      />
+      <Route
+        path="/docs/:docId"
+        element={user ? <DocumentEditorPage /> : <Navigate to="/login" replace />}
+      />
+      <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />
+    </Routes>
+  )
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRoutes />
+      </AuthProvider>
+    </BrowserRouter>
   )
 }
 
