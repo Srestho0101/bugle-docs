@@ -164,7 +164,7 @@ export function DashboardPage() {
             <span className="text-lg font-semibold tracking-tight">Bugle-Docs</span>
           </Link>
 
-          <search className="flex-1 max-w-md">
+          <div role="search" className="flex-1 max-w-md">
             <label htmlFor="doc-search" className="sr-only">
               Search documents
             </label>
@@ -182,7 +182,7 @@ export function DashboardPage() {
                 className="w-full rounded-full border border-slate-200 bg-slate-100 py-2 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-500 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
               />
             </div>
-          </search>
+          </div>
 
           <div className="flex items-center gap-3 shrink-0">
             <div className="hidden sm:block text-right">

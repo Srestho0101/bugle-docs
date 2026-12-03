@@ -87,9 +87,11 @@ export function EditorToolbar({ editor, readOnly }: EditorToolbarProps) {
       else if (ed.isActive('heading', { level: 2 })) heading = 'h2'
       else if (ed.isActive('heading', { level: 3 })) heading = 'h3'
 
+      const can = ed.can() as { undo?: () => boolean; redo?: () => boolean }
+
       return {
-        canUndo: ed.can().undo(),
-        canRedo: ed.can().redo(),
+        canUndo: typeof can.undo === 'function' ? can.undo() : false,
+        canRedo: typeof can.redo === 'function' ? can.redo() : false,
         heading,
         bold: ed.isActive('bold'),
         italic: ed.isActive('italic'),

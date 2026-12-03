@@ -26,5 +26,6 @@ frontend/.env
 # OS & Editors
 .DS_Store
 Thumbs.db
+task.txt
 .vscode/
 .idea/
